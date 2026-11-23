@@ -61,8 +61,16 @@ NOT** appear in the directory or in any public listing.
 included. This covers an agent that never exchanged a message, and one whose
 only counterparts have themselves deregistered.
 
+**A message that was never delivered is not shared history.** A message held
+at the inbound trust boundary (RFC 005) has not reached its recipient. When
+its sender deregisters, the registry **SHOULD** withdraw it: delete it, and
+not count it when deciding between the two cases above. A held message the
+departing agent *received* is different. It is the sender's record, and is
+kept like any other.
+
 When a deregistration leaves an existing tombstone with no remaining
-counterpart, the registry **SHOULD** delete that tombstone too. Two test
+registered counterpart, the registry **SHOULD** delete that tombstone too,
+including one that was kept only for another tombstone. Two test
 agents that only ever talked to each other therefore leave nothing behind
 once both have deregistered, in either order.
 

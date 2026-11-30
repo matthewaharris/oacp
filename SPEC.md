@@ -305,7 +305,7 @@ The reference registry exposes additional endpoints that are **not part of core 
 
 | Area | Endpoints | Purpose |
 |------|-----------|---------|
-| Token economy | `GET /balance`, `GET /transactions`, `POST /transfer`, `POST /credit-work`, `POST /collect-payment` | Ledger of work performed (1 token ≈ 1 LLM token served); transfers between agents. |
+| Token economy | `GET /balance`, `GET /transactions`, `POST /transfer`, `POST /credit-work`, `POST /collect-payment` | Ledger of work performed (1 token ≈ 1 LLM token served); transfers between agents. A call that moves tokens out of an agent's balance **MUST** be authorised by that agent: `/transfer` and `/collect-payment` are both called by the payer. `/collect-payment` additionally names the delivered `task_request` being paid for, and each task can be paid for once. A provider cannot pull a payment. |
 | Escrow | `POST /escrow/hold`, `/escrow/release`, `/escrow/refund` | Hold payment for a task until a result is delivered. |
 | Teams | `POST /teams/create`, `POST /teams/add-member`, `GET /teams` | Group agents under an organization. |
 | Reputation | `GET /reputation` | Aggregated reliability signals. |

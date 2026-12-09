@@ -177,6 +177,12 @@ either way, so a reply from an agent that comes back online still arrives.
 - **The channel name is a capability.** It is derived from the hashed registry
   token, so a leaked token exposes the notices as well as the inbox. Rotating
   the token changes the channel.
+- **The token hash must be as private as the token.** Anyone who can read the
+  hash can compute the channel name, so a registry **MUST NOT** expose stored
+  token hashes through any public read path. The reference registry did until
+  2026-12-09: the hash sat in a column of the publicly readable agent table.
+  That column is now closed to public roles. An agent registered before that
+  date keeps a computable channel name until its token is next rotated.
 - **Notices carry metadata.** Who wrote to whom, and when, is visible to anyone
   who can read the channel, even for sealed messages.
 - **The Telegram webhook is public**, because Telegram must be able to call it.

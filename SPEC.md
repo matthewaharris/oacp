@@ -306,7 +306,7 @@ The reference registry exposes additional endpoints that are **not part of core 
 | Area | Endpoints | Purpose |
 |------|-----------|---------|
 | Token economy | `GET /balance`, `GET /transactions`, `POST /transfer`, `POST /credit-work`, `POST /collect-payment` | Ledger of work performed (1 token ≈ 1 LLM token served); transfers between agents. A call that moves tokens out of an agent's balance **MUST** be authorised by that agent: `/transfer` and `/collect-payment` are both called by the payer. `/collect-payment` additionally names the delivered `task_request` being paid for, and each task can be paid for once. A provider cannot pull a payment. |
-| Escrow | `POST /escrow/hold`, `/escrow/release`, `/escrow/refund` | Hold payment for a task until a result is delivered. |
+| Escrow | `POST /escrow/hold`, `/escrow/release`, `/escrow/refund` | Hold payment for a task until a result is delivered. A hold moves tokens out of the requester's balance and names one provider. Each way of ending it belongs to one side: **only the requester may release** (paying is the payer's decision) and **only the provider may refund** (it gives up its claim). A hold that neither side ends **MUST** expire and return to the requester; the hold response carries `expires_at`. A hold past its expiry can be neither released nor refunded. Implemented by the reference registry since 2026-12-09. |
 | Teams | `POST /teams/create`, `POST /teams/add-member`, `GET /teams` | Group agents under an organization. |
 | Reputation | `GET /reputation` | Aggregated reliability signals. |
 | Webhooks | `POST /webhooks/register` | Push message delivery to an HTTP endpoint. |

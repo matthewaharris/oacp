@@ -27,6 +27,7 @@ export const VERSION = '0.19.1';
 
 // Main agent class
 export { OACPAgent } from './agent.js';
+export { OACPApiError } from './api-error.js';
 
 // Configuration
 export {

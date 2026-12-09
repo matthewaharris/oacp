@@ -16,6 +16,7 @@
  *   const agents = await agent.discover({ capability: 'data-extraction' });
  */
 
+import { OACPApiError } from './api-error.js';
 import {
   AgentConfig,
   DEFAULT_HEARTBEAT_INTERVAL_MS,
@@ -846,7 +847,7 @@ export class OACPAgent {
       const hint = envelopeTrace && response.status === 403 && /signature/i.test(String(error.error))
         ? ' (this message carried a trace ID: the registry may not support RFC 008 trace context yet)'
         : '';
-      throw new Error(`Send failed (${response.status}): ${error.error}${hint}`);
+      throw new OACPApiError('Send failed', response.status, error, hint);
     }
 
     // deno-lint-ignore no-explicit-any

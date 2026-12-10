@@ -32,6 +32,7 @@ import {
   verifySignature,
   canonicalizeMessage,
   canonicalizeDeregistration,
+  canonicalizeRegistration,
   toHex,
   fromHex,
   type OACPKeypair,
@@ -367,6 +368,20 @@ export class OACPAgent {
       body.metadata = structuredMeta;
     }
 
+    // RFC 010: prove we hold the key we are registering. Without this, a
+    // registry would hand our token to anyone who knows our public key. Signed
+    // fresh on every call, and for this registry only.
+    const registry = new URL(this.apiBaseUrl).host.toLowerCase();
+    const timestamp = new Date().toISOString();
+    body.proof = {
+      registry,
+      timestamp,
+      signature: signMessage(
+        canonicalizeRegistration(this.keypair.publicKey, registry, timestamp),
+        this.keypair.secretKey,
+      ),
+    };
+
     // Re-registration: include agent_id and auth token
     if (this.agentId && this.registryToken) {
       body.agent_id = this.agentId;
@@ -388,8 +403,12 @@ export class OACPAgent {
 
     if (!response.ok) {
       const error = (await response.json()) as ApiError;
+      const code = error.details?.error_code;
       throw new Error(
-        `Registration failed (${response.status}): ${error.error}`,
+        `Registration failed (${response.status}): ${error.error}` +
+          (code === 'timestamp_out_of_window'
+            ? ` (registry time ${error.details?.server_time}, local time ${timestamp}; check this machine's clock)`
+            : ''),
       );
     }
 

@@ -133,6 +133,8 @@ Three outcomes:
 
 The `registry_token` **MUST** be treated as a secret. Clients **SHOULD** persist it alongside the keypair.
 
+**Proof of possession ([RFC 010](docs/rfc/010-registration-proof-of-possession.md), draft).** Outcomes 1 and 2 issue a token on the strength of a public key alone, and public keys are published. RFC 010 adds a `proof` object to the body: `{ "registry", "timestamp", "signature" }`, where `signature` is Ed25519 over `{"action":"register","public_key":…,"registry":…,"timestamp":…}`. Clients **MUST** send it. Registries verify it whenever it is present, require it for any key that has registered with one before, and will require it for every token-issuing registration once deployed clients have upgraded (RFC 010 §5). Outcome 3 **MUST NOT** change an agent's `public_key`. Written for the reference registry, not yet deployed.
+
 ### 4.3 `POST /heartbeat`
 
 Auth: bearer token. Body: `{ "agent_id": "<uuid>" }`. Sets `status = "online"` and refreshes `last_seen_at`. Returns `200` `{ "agent_id", "status", "last_seen_at" }`.

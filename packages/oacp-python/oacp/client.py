@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
 from typing import Any
 
 import warnings
@@ -21,6 +23,28 @@ OACP_PUBLIC_REGISTRY_KEY = (
     "hU5C6yESrm0B8-hsXTY-XEYkgLegx-2SdpH8E3RMSGU"
 )
 API_PATH = "/functions/v1/oacp"
+
+
+def _canonicalize_registration(public_key: str, registry: str, timestamp: str) -> str:
+    """The string an agent signs to register (RFC 010 section 2).
+
+    Keys in exactly this order, no whitespace. Must match the Node SDK's
+    canonicalizeRegistration and the registry's.
+    """
+    return json.dumps(
+        {"action": "register", "public_key": public_key, "registry": registry, "timestamp": timestamp},
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+
+
+def _registry_host(base_url: str) -> str:
+    """Host of the registry being called, lower case, with the port unless
+    it is the scheme's default. Same value as JavaScript's `new URL(u).host`."""
+    parts = urlsplit(base_url)
+    host = (parts.hostname or "").lower()
+    default = {"https": 443, "http": 80}.get(parts.scheme)
+    return host if parts.port is None or parts.port == default else f"{host}:{parts.port}"
 
 
 def _canonicalize(obj: dict[str, Any]) -> str:
@@ -106,6 +130,22 @@ class OACPClient:
 
     # ── Registration ──
 
+    def _registration_proof(self) -> dict[str, str]:
+        """Prove we hold the key we are registering (RFC 010).
+
+        Without this, a registry would hand our token to anyone who knows our
+        public key. Signed fresh on every call, and for this registry only.
+        """
+        registry = _registry_host(self._base_url)
+        timestamp = (
+            datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        )
+        return {
+            "registry": registry,
+            "timestamp": timestamp,
+            "signature": self._sign(_canonicalize_registration(self.public_key, registry, timestamp)),
+        }
+
     def register(self) -> str:
         """Register this agent on the OACP network. Returns agent_id."""
         body: dict[str, Any] = {
@@ -131,6 +171,7 @@ class OACPClient:
         if metadata:
             body["metadata"] = metadata
 
+        body["proof"] = self._registration_proof()
         resp = self._http.post(f"{self._base_url}/register", json=body)
         resp.raise_for_status()
         data = resp.json()
@@ -164,6 +205,7 @@ class OACPClient:
         if metadata:
             body["metadata"] = metadata
 
+        body["proof"] = self._registration_proof()
         resp = await self._async_http.post(f"{self._base_url}/register", json=body)
         resp.raise_for_status()
         data = resp.json()

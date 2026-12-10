@@ -313,3 +313,47 @@ def test_context_manager():
     with OACPClient(name="test", capabilities=["x"]) as client:
         assert client.public_key is not None
     # Should not raise after exit
+
+
+# ── Registration proof (RFC 010) ──
+
+@patch("oacp.client.httpx.Client")
+def test_register_sends_a_proof_the_registry_can_verify(mock_client_cls):
+    from nacl.signing import VerifyKey
+    from oacp.client import _canonicalize_registration
+
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = {"agent_id": "uuid-123", "registry_token": "tok-456"}
+    mock_http = MagicMock()
+    mock_http.post.return_value = mock_resp
+    mock_client_cls.return_value = mock_http
+
+    client = OACPClient(name="test", capabilities=["research"])
+    client.register()
+
+    body = mock_http.post.call_args[1]["json"]
+    proof = body["proof"]
+    assert proof["registry"] == client._base_url.split("/")[2].lower()
+    assert proof["timestamp"].endswith("Z")
+    statement = _canonicalize_registration(body["public_key"], proof["registry"], proof["timestamp"])
+    # Raises BadSignatureError if the proof was not made by the registered key.
+    VerifyKey(bytes.fromhex(body["public_key"])).verify(
+        statement.encode(), bytes.fromhex(proof["signature"])
+    )
+
+
+def test_registration_statement_matches_the_node_sdk_byte_for_byte():
+    from oacp.client import _canonicalize_registration
+
+    assert _canonicalize_registration("ab12", "registry.example", "2026-12-09T12:00:00.000Z") == (
+        '{"action":"register","public_key":"ab12","registry":"registry.example",'
+        '"timestamp":"2026-12-09T12:00:00.000Z"}'
+    )
+
+
+def test_registry_host_drops_default_ports_and_keeps_others():
+    from oacp.client import _registry_host
+
+    assert _registry_host("https://Registry.Example/functions/v1/oacp") == "registry.example"
+    assert _registry_host("https://registry.example:443/x") == "registry.example"
+    assert _registry_host("http://localhost:54321/functions/v1/oacp") == "localhost:54321"

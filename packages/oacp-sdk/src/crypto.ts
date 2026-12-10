@@ -110,6 +110,21 @@ export function canonicalizeDeregistration(agentId: string, timestamp: string): 
 }
 
 /**
+ * The string an agent signs to register (RFC 010 §2). Keys in exactly this
+ * order, no whitespace. Must match the registry's canonicalizeRegistration.
+ *
+ * `registry` is the host of the registry being registered with, so a
+ * statement made for one registry cannot be presented to another.
+ */
+export function canonicalizeRegistration(
+  publicKey: string,
+  registry: string,
+  timestamp: string,
+): string {
+  return JSON.stringify({ action: 'register', public_key: publicKey, registry, timestamp });
+}
+
+/**
  * Sign a message string with an Ed25519 secret key.
  * Returns the signature as a hex string.
  */

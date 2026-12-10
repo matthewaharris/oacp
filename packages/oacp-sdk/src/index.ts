@@ -45,6 +45,7 @@ export {
   verifySignature,
   canonicalizeMessage,
   canonicalizeDeregistration,
+  canonicalizeRegistration,
   loadOrCreateKeypair,
   resolveKeypair,
   isValidKeypair,

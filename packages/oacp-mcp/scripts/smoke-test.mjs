@@ -11,9 +11,12 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const keypairPath = path.join(root, '.smoke-keypair.json');
+// Owner keys and contacts live alongside the agent key. Isolate all of them.
+const stateDir = fs.mkdtempSync(path.join(tmpdir(), 'oacp-mcp-smoke-'));
+const keypairPath = path.join(stateDir, 'agent.json');
 
 // ------------------------------------------------------------
 // Mock OACP registry
@@ -118,7 +121,10 @@ console.error(`mock registry on ${apiBase}`);
 // ------------------------------------------------------------
 const server = spawn('node', [path.join(root, 'dist', 'index.js')], {
   stdio: ['pipe', 'pipe', 'inherit'],
-  env: { ...process.env, OACP_KEYPAIR_PATH: keypairPath, OACP_API_BASE_URL: apiBase },
+  env: {
+    PATH: process.env.PATH, HOME: stateDir, OACP_KEYPAIR_PATH: keypairPath,
+    OACP_API_BASE_URL: apiBase, OACP_REGISTRY_URL: apiBase, OACP_REGISTRY_ANON_KEY: 'mock',
+  },
 });
 
 let buffer = '';
@@ -164,7 +170,7 @@ async function callTool(name, args) {
 function cleanup() {
   server.kill();
   registry.close();
-  fs.rmSync(keypairPath, { force: true });
+  fs.rmSync(stateDir, { recursive: true, force: true });
 }
 
 function fail(msg) {
@@ -237,7 +243,15 @@ try {
     timeout_seconds: 15,
   });
   if (reply.timed_out !== false) fail('oacp_wait_for_reply: timed out');
-  if (reply.messages[0].payload.echoed !== 'hello from mock peer') fail('oacp_wait_for_reply: bad payload');
+  const received = reply.messages[0];
+  const frame = received?.external_content?.split('\n');
+  if (!reply.security_notice || received?.from?.agent_id !== PEER_ID ||
+      received.correlation_id !== sent.correlation_id || received.message_type !== 'task_result' ||
+      'payload' in received || !frame?.[0].startsWith('<<<OACP_EXTERNAL_CONTENT_BEGIN ') ||
+      frame.at(-1) !== '<<<OACP_EXTERNAL_CONTENT_END>>>' ||
+      JSON.parse(frame.slice(1, -1).join('\n')).echoed !== 'hello from mock peer') {
+    fail('oacp_wait_for_reply: expected a framed reply with provenance and no raw payload');
+  }
   console.error('✓ oacp_wait_for_reply (reply arrived on 2nd poll)');
 
   const inbox = await callTool('oacp_check_inbox', { direction: 'outbox' });

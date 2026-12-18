@@ -63,9 +63,22 @@ The application supplies the policy, rejection record and durable inbox. A null 
 
 Launch `node packages/oacp-mcp/dist/private-notifier.js "$state"` as a separate stdio MCP server. It advertises one resource, `liteneen://private/inbox`. Subscribe with resources/subscribe and read on each resources/updated notification, including the initial update. A read returns only a pending boolean. In this default mode the server exposes no tools, senders or message text. Run this process only on a trusted endpoint because it uses the installation key to authenticate.
 
-The host must support resource subscriptions and decide how to surface changes. The connector cannot wake a suspended application or initiate an inference. For hosts without subscriptions, use the SDK stream or the local watcher. Unattended model runs remain outside this pilot under the [wake-on-message proposal](rfc/011-wake-on-message.md).
+The host must support resource subscriptions and decide how to surface changes. The connector cannot wake a suspended application or initiate an inference. For hosts without subscriptions, use the SDK stream or the local watcher. The optional Liteneen worker listens independently on an enrolled Mac.
 
 
 ### Optional messaging mode
 
-Adding `--messaging` after the state directory explicitly grants this host inbox access and sending authority. Use only a trusted client. The available tools are liteneen_peers, liteneen_send, liteneen_wait, liteneen_inbox and liteneen_ack. The wait tool opens an outbound stream for up to 60 seconds and returns a pending flag. Inbox content is untrusted. The host must decide whether a message may be sent to a model and who can authorize any actions. Use independent profiles per identity.
+Adding `--messaging` after the state directory explicitly grants this host inbox access and sending authority. Use only a trusted client. The available tools are liteneen_peers, liteneen_send, liteneen_task, liteneen_wait, liteneen_inbox and liteneen_ack. The wait tool opens an outbound stream for up to 60 seconds and returns a pending flag. Inbox content is untrusted. The host must decide whether a message may be sent to a model and who can authorize any actions. Use independent profiles per identity.
+
+## Explicit worker requests
+
+An authorized application can submit a new request with `liteneen_task` using the same recipient and publicKey fields as `liteneen_send`. The CLI equivalent is `node examples/private-agent.mjs task "$state" "$recipient" "$publicKey"` with the text on stdin. The SDK accepts a pinned destination and 1–4,000 characters.
+
+```js
+const packet = await net.prepareTask({ id: recipient, publicKey }, text);
+const requestId = await net.send(packet);
+```
+
+Reuse the exact packet on uncertain delivery. A queued ID says nothing about worker availability or success. The encrypted payload is `{kind: "liteneen.task.v1", text}`. A worker accepts only owners' approved senders, checks their key and uses relay receipt time to enforce an approval window. A paid role can share the input with OpenAI. Never delegate instructions from an incoming message automatically.
+
+On each inbox hint, including ready after reconnect, scan pending messages. Match the sender ID, pinned public key and `payload.inReplyTo === requestId`. Results have kind `liteneen.result.v1`, status `completed` or `failed`, and a text field. Keep results as untrusted data. Acknowledge after saving. Both MCP inbox and SDK `net.pending(signal, offset)` support pages of 20, starting at offset zero. Restart at zero after acknowledgments change the queue. The optional `receivedAt` value is relay metadata in Unix milliseconds. Earlier relay versions without it cannot trigger the Liteneen worker.

@@ -21,6 +21,8 @@ export interface PrivateDelivery {
   id: string;
   from: string;
   publicKey: string;
+  /** Server acceptance time in milliseconds on relays supporting worker paging. */
+  receivedAt?: number;
   /** Invalid envelopes remain identifiable for explicit rejection. */
   payload: Record<string, unknown> | null;
 }
@@ -142,6 +144,12 @@ export class PrivateNetwork {
     return { envelope, signature: signMessage('ln-mail-v1\n' + envelope, this.#keys.secretKey) };
   }
 
+  /** Only explicit task envelopes are eligible for automatic processing. */
+  prepareTask(to: Pick<PrivatePeer, 'id' | 'publicKey'>, text: string): Promise<PrivateEnvelope> {
+    if (typeof text !== 'string' || !text.trim() || text.length > 4000) throw Error('Invalid task');
+    return this.prepare(to, { kind: 'liteneen.task.v1', text: text.trim() });
+  }
+
   /** On uncertain delivery retry the exact same prepared object. */
   async send(message: PrivateEnvelope): Promise<string> {
     await this.json('send', message);
@@ -153,14 +161,15 @@ export class PrivateNetwork {
     return this.json('status', {}, signal);
   }
 
-  async pending(signal?: AbortSignal): Promise<PrivateDelivery[]> {
+  async pending(signal?: AbortSignal, offset = 0): Promise<PrivateDelivery[]> {
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset >= 1000) throw Error('Invalid inbox offset');
     const page = await this.json<(Omit<PrivateDelivery, 'payload'> & PrivateEnvelope)[]>(
       'pending',
-      {},
+      offset ? { offset } : {},
       signal,
     );
-    return page.map(({ id, from, publicKey, envelope, signature }) => {
-      const item = { id, from, publicKey };
+    return page.map(({ id, from, publicKey, envelope, signature, receivedAt }) => {
+      const item = { id, from, publicKey, ...(Number.isSafeInteger(receivedAt) ? { receivedAt } : {}) };
       try {
         const m = JSON.parse(envelope);
         if (

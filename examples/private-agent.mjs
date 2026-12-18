@@ -57,15 +57,19 @@ async function run() {
       break;
     }
     case 'pending':
-      console.log(JSON.stringify(await net.pending()));
+      console.log(JSON.stringify(await net.pending(undefined, Number(first || '0'))));
       break;
     case 'ack':
       console.log(JSON.stringify({ acknowledged: await net.ack({ from: first, id: second }) }));
       break;
+    case 'task':
     case 'send': {
       const body = await stdin(32768);
       if (!body) throw Error('Expected a nonempty message');
-      const prepared = await net.prepare({ id: first, publicKey: second }, { text: body });
+      const recipient = { id: first, publicKey: second };
+      const prepared = command === 'task'
+        ? await net.prepareTask(recipient, body)
+        : await net.prepare(recipient, { text: body });
       console.log(JSON.stringify({ id: await net.send(prepared) }));
       break;
     }

@@ -17,6 +17,12 @@ export interface PrivatePeer {
   name: string;
   publicKey: string;
 }
+export interface WorkerProposal {
+  request: string;
+  mode: 'planner' | 'analyst' | 'checklist';
+  peers: Pick<PrivatePeer, 'id' | 'publicKey'>[];
+  expires: string;
+}
 export interface PrivateDelivery {
   id: string;
   from: string;
@@ -120,10 +126,36 @@ export class PrivateNetwork {
   }
 
   /** Report local mode to this installation's sponsor. Check before each new task. */
-  async workerPaused(mode: 'off' | 'planner' | 'analyst' | 'checklist', signal?: AbortSignal): Promise<boolean> {
-    const result = await this.json<{ paused: boolean }>('worker', { mode }, signal);
+  async workerPaused(
+    mode: 'off' | WorkerProposal['mode'],
+    signal?: AbortSignal,
+    onProposal?: (draft: WorkerProposal | null) => void,
+  ): Promise<boolean> {
+    const result = await this.json<{ paused: boolean; proposal?: WorkerProposal | null }>(
+      'worker', { mode }, signal,
+    );
     if (typeof result?.paused !== 'boolean') throw Error('Worker policy unavailable');
+    if (result.proposal) this.checkProposal(result.proposal);
+    onProposal?.(result.proposal ?? null);
     return result.paused;
+  }
+
+  private checkProposal(p: WorkerProposal) {
+    if (!uuid.test(p.request) || !['planner', 'analyst', 'checklist'].includes(p.mode) ||
+      !Number.isFinite(Date.parse(p.expires)) || !Array.isArray(p.peers) ||
+      p.peers.length < 1 || p.peers.length > 50 ||
+      new Set(p.peers.map(peer => peer.id)).size !== p.peers.length ||
+      p.peers.some(peer => !uuid.test(peer.id) || peer.id === this.agent || !hexKey.test(peer.publicKey)))
+      throw Error('Invalid worker proposal');
+  }
+
+  /** Take once after a local decision. An expired or replaced request cannot be taken. */
+  async takeWorkerProposal(request: string, signal?: AbortSignal): Promise<WorkerProposal> {
+    if (!uuid.test(request)) throw Error('Invalid proposal ID');
+    const draft = await this.json<WorkerProposal>('take_proposal', { request }, signal);
+    this.checkProposal(draft);
+    if (draft.request !== request) throw Error('Worker proposal changed');
+    return draft;
   }
 
   async peer(id: string): Promise<PrivatePeer> {

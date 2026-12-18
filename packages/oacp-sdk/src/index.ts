@@ -177,5 +177,5 @@ export {
 // Experimental organization-only delivery. Never falls back to the public registry.
 export {
   PrivateNetwork, PrivateRelayError,
-  type PrivateIdentity, type PrivatePeer, type PrivateEnvelope, type PrivateDelivery,
+  type PrivateIdentity, type WorkerProposal, type PrivatePeer, type PrivateEnvelope, type PrivateDelivery,
 } from './private-network.js';

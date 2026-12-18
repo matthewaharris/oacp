@@ -119,6 +119,13 @@ export class PrivateNetwork {
     return peers;
   }
 
+  /** Report local mode to this installation's sponsor. Check before each new task. */
+  async workerPaused(mode: 'off' | 'planner' | 'analyst' | 'checklist', signal?: AbortSignal): Promise<boolean> {
+    const result = await this.json<{ paused: boolean }>('worker', { mode }, signal);
+    if (typeof result?.paused !== 'boolean') throw Error('Worker policy unavailable');
+    return result.paused;
+  }
+
   async peer(id: string): Promise<PrivatePeer> {
     const peer = await this.json<PrivatePeer>('peer', { id });
     if (peer.id !== id || !hexKey.test(peer.publicKey)) throw new Error('Invalid private peer');

@@ -580,7 +580,7 @@ export class OACPAgent {
       if (hit) return hit;
       // Older registries ignore the filter and return page 1 of everything —
       // fall through to paging only if the result looks unfiltered.
-      if (data.agents.length === 0 || data.total <= data.agents.length) return null;
+      if (data.agents.length === 0 || data.has_more === false || (data.total !== undefined && data.total <= data.agents.length)) return null;
     }
 
     // Fallback: page through discovery (capped)
@@ -588,7 +588,7 @@ export class OACPAgent {
       const res = await this.discover({ page, page_size: 100 });
       const hit = res.agents.find((a) => a.agent_id === agentId);
       if (hit) return hit;
-      if (page * 100 >= res.total) break;
+      if (!res.agents.length || res.has_more === false || (res.total !== undefined && page * 100 >= res.total)) break;
     }
     return null;
   }

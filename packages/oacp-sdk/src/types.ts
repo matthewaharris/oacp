@@ -114,7 +114,10 @@ export interface DiscoverQuery {
 
 export interface DiscoverResponse {
   agents: AgentCard[];
-  total: number;
+  /** Older registries may return an exact count. */
+  total?: number;
+  /** A directory may paginate without disclosing its population. */
+  has_more?: boolean;
   page: number;
   page_size: number;
 }

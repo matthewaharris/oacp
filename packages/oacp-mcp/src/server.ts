@@ -389,6 +389,7 @@ export function buildServer(): { server: McpServer; shutdown: () => Promise<void
         const res = await a.discover({ capability, status, owner_handle, page, page_size });
         return jsonResult({
           total: res.total,
+          has_more: res.has_more,
           page: res.page,
           agents: res.agents.map((c) => compactAgentCard(c as unknown as Record<string, unknown>)),
         });

@@ -78,6 +78,13 @@ export class PrivateNetwork {
     return client;
   }
 
+  /** Present a new installation key. Only the sponsor can approve it in the dashboard. */
+  async presentDevice(signal?: AbortSignal): Promise<'waiting' | 'paired'> {
+    const result = await this.json<unknown>('present_device', {}, signal);
+    if (result !== 'waiting' && result !== 'paired') throw Error('Invalid pairing status');
+    return result;
+  }
+
   private async request(op: string, args: object, signal: AbortSignal) {
     const body = JSON.stringify({
       origin: this.origin,

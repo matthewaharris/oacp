@@ -173,3 +173,9 @@ export {
   type SimpleSchema,
   type ValidationResult,
 } from './trust.js';
+
+// Experimental organization-only delivery. Never falls back to the public registry.
+export {
+  PrivateNetwork, PrivateRelayError,
+  type PrivateIdentity, type PrivatePeer, type PrivateEnvelope, type PrivateDelivery,
+} from './private-network.js';

@@ -132,6 +132,8 @@ export class OACPAgent {
   // deno-lint-ignore no-explicit-any
   private realtimeChannel: any = null;
   private realtimeActive = false;
+  private realtimeGeneration = 0;
+  private readonly pendingPush = new Set<string>();
   /** Message ids already handed to handlers (push/poll de-duplication). */
   private dispatchedMessageIds = new Set<string>();
   /** Wire state of the most recent send (RFC 007 §1). */
@@ -416,7 +418,8 @@ export class OACPAgent {
     const data = (await response.json()) as any;
 
     if ('registry_token' in data) {
-      // New or returning registration (both return registry_token)
+      // Token rotation changes the notification channel even for a returning agent.
+      this.stopRealtimeSubscription();
       this.agentId = data.agent_id;
       this.registryToken = data.registry_token;
       this.registered = true;
@@ -1459,10 +1462,11 @@ export class OACPAgent {
   /**
    * Get messages for this agent from the registry.
    *
-   * @param options - Filter options (direction, messageType, correlationId, since, limit)
+   * @param options - Filter options (direction, messageId, messageType, correlationId, since, limit)
    */
   async getMessages(options: {
     direction?: 'inbox' | 'outbox';
+    messageId?: string;
     messageType?: MessageType;
     correlationId?: string;
     since?: string;
@@ -1475,6 +1479,7 @@ export class OACPAgent {
     const params = new URLSearchParams();
     params.set('agent_id', this.agentId);
     if (options.direction) params.set('direction', options.direction);
+    if (options.messageId !== undefined) params.set('message_id', options.messageId);
     if (options.messageType) params.set('message_type', options.messageType);
     if (options.correlationId) params.set('correlation_id', options.correlationId);
     if (options.since) params.set('since', options.since);
@@ -1498,9 +1503,13 @@ export class OACPAgent {
 
     // deno-lint-ignore no-explicit-any
     const result = (await response.json()) as any;
+    // Legacy registries ignore the filter. Never dispatch an unrelated row.
+    const rows = (result.messages as MessageEnvelope[]).filter(
+      m => options.messageId === undefined || m.message_id === options.messageId,
+    );
     return {
-      messages: (result.messages as MessageEnvelope[]).map((m) => this.unsealEnvelope(m)),
-      total: result.total as number,
+      messages: rows.map((m) => this.unsealEnvelope(m)),
+      total: options.messageId === undefined ? result.total as number : rows.length,
     };
   }
 
@@ -1553,7 +1562,7 @@ export class OACPAgent {
     this.messageHandlers.delete(eventType);
 
     // If no handlers left, unsubscribe from Realtime
-    if (this.messageHandlers.size === 0 && this.realtimeChannel) {
+    if (this.messageHandlers.size === 0) {
       this.stopRealtimeSubscription();
     }
   }
@@ -1569,12 +1578,15 @@ export class OACPAgent {
       return;
     }
 
-    // Already subscribed
     if (this.realtimeChannel) return;
+    // on() may run several times during the dynamic import. Only the latest
+    // start may install a channel. A stop also invalidates queued callbacks.
+    const generation = ++this.realtimeGeneration;
 
     try {
       // Dynamic import for ESM compatibility
       const { createClient } = await import('@supabase/supabase-js');
+      if (generation !== this.realtimeGeneration) return;
 
       if (!this.supabaseClient) {
         this.supabaseClient = createClient(
@@ -1588,6 +1600,7 @@ export class OACPAgent {
       // is not usable here — RFC 001 closed anon reads on `messages`, so
       // postgres_changes silently delivers nothing to an agent client.
       const channelName = await this.notifyChannelName();
+      if (generation !== this.realtimeGeneration) return;
       this.realtimeChannel = this.supabaseClient
         .channel(channelName)
         .on(
@@ -1599,7 +1612,7 @@ export class OACPAgent {
               message_id?: string;
               delivery_status?: string;
             };
-            if (!envelope.message_id) return;
+            if (generation !== this.realtimeGeneration || typeof envelope.message_id !== 'string') return;
             // Notification carries metadata only: fetch the real message
             // through the authenticated REST inbox (single source of truth
             // for unsealing, quarantine redaction, and provenance).
@@ -1607,6 +1620,7 @@ export class OACPAgent {
           },
         )
         .subscribe((status: string) => {
+          if (generation !== this.realtimeGeneration) return;
           if (status === 'SUBSCRIBED') {
             this.realtimeActive = true;
             console.log(`[OACP] Push channel active for ${this.agentId}`);
@@ -1642,15 +1656,19 @@ export class OACPAgent {
    * that arrives by both routes fires handlers a single time.
    */
   private async fetchAndDispatch(messageId: string): Promise<void> {
-    if (this.dispatchedMessageIds.has(messageId)) return;
+    if (this.dispatchedMessageIds.has(messageId) || this.pendingPush.has(messageId)) return;
+    const generation = this.realtimeGeneration;
+    this.pendingPush.add(messageId);
     try {
-      const res = await this.getMessages({ direction: 'inbox', limit: 20 });
-      const msg = res.messages.find((m) => m.message_id === messageId);
-      if (msg) this.dispatchMessage(msg);
+      const res = await this.getMessages({ direction: 'inbox', messageId, limit: 20 });
+      const msg = res.messages.find((m) => m.message_id === messageId && m.recipient_agent_id === this.agentId);
+      if (generation === this.realtimeGeneration && msg) this.dispatchMessage(msg);
     } catch (err) {
       console.warn(
         `[OACP] Push fetch failed for ${messageId}: ${err instanceof Error ? err.message : err}`,
       );
+    } finally {
+      if (generation === this.realtimeGeneration) this.pendingPush.delete(messageId);
     }
   }
 
@@ -1659,6 +1677,8 @@ export class OACPAgent {
    * @private
    */
   private stopRealtimeSubscription(): void {
+    this.realtimeGeneration++;
+    this.pendingPush.clear();
     if (this.realtimeChannel && this.supabaseClient) {
       this.supabaseClient.removeChannel(this.realtimeChannel);
       this.realtimeChannel = null;

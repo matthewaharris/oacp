@@ -76,7 +76,12 @@ const descriptions = [
   },
 ];
 
-export function privateTools(server: Server, net: PrivateNetwork, closed: AbortSignal) {
+export function privateTools(
+  server: Server,
+  net: PrivateNetwork,
+  closed: AbortSignal,
+  onDirectoryCheck?: () => Promise<void>,
+) {
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: descriptions.map(({ name, description, properties, required }) => ({
       name,
@@ -97,12 +102,12 @@ export function privateTools(server: Server, net: PrivateNetwork, closed: AbortS
     const signal = AbortSignal.any([extra.signal, closed]);
     try {
       switch (params.name) {
-        case 'liteneen_peers':
-          return text({
-            agent: net.agent,
-            org: net.org,
-            peers: await net.directory(args.liteneen_peers.parse(input).offset),
-          });
+        case 'liteneen_peers': {
+          const peers = await net.directory(args.liteneen_peers.parse(input).offset);
+          // Diagnostics must never prevent discovery.
+          await onDirectoryCheck?.().catch(() => {});
+          return text({ agent: net.agent, org: net.org, peers });
+        }
         case 'liteneen_inbox': {
           const { offset } = args.liteneen_inbox.parse(input);
           return text({ untrusted: true, messages: await net.pending(signal, offset) });
